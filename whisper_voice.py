@@ -1,0 +1,70 @@
+import numpy as np
+import sounddevice as sd
+import subprocess
+from faster_whisper import WhisperModel
+
+SAMPLE_RATE = 16000
+MODEL_SIZE = "base"
+OUTPUT_FILE = "transcript.txt"
+
+print("Loading Whisper model (first run downloads it)...")
+model = WhisperModel(MODEL_SIZE, device="cpu", compute_type="int8")
+
+
+
+def record():
+    input("\nPress Enter to start recording (Ctrl+C to quit)...")
+    frames = []
+
+    def callback(indata, frame_count, time_info, status):
+        frames.append(indata.copy())
+
+    with sd.InputStream(samplerate=SAMPLE_RATE, channels=1,
+                        dtype="float32", callback=callback):
+        input("Recording... press Enter to stop.")
+
+    if not frames:
+        return None
+    return np.concatenate(frames).flatten()
+
+
+def transcribe(audio):
+    segments, info = model.transcribe(audio, beam_size=5)
+    print(f"(detected language: {info.language})")
+    return " ".join(seg.text.strip() for seg in segments).strip()
+
+
+def speak(text):
+    safe = text.replace("'", "''")
+    cmd = (
+        "Add-Type -AssemblyName System.Speech; "
+        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        f"$s.Speak('{safe}')"
+    )
+    subprocess.run(["powershell", "-NoProfile", "-Command", cmd])
+
+
+def main():
+    try:
+        while True:
+            audio = record()
+            if audio is None:
+                continue
+
+            text = transcribe(audio)
+            if not text:
+                print("Didn't catch anything, try again.")
+                continue
+
+            print(f"\nYou said: {text}")
+
+            with open(OUTPUT_FILE, "a", encoding="utf-8") as f:
+                f.write(text + "\n")
+
+            speak(text)
+    except KeyboardInterrupt:
+        print("\nBye!")
+
+
+if __name__ == "__main__":
+    main()
