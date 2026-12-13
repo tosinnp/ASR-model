@@ -12,7 +12,7 @@ import pygame
 
 # ---------- SETTINGS ----------
 LANGUAGE = "ne"          # "ne" = Nepali, "en" = English, None = auto-detect
-MODEL_SIZE = "small"     # Nepali needs small or bigger (try "medium" for better accuracy)
+MODEL_SIZE = "large"     # Nepali needs small or bigger (try "medium" for better accuracy)
 SAMPLE_RATE = 16000
 OUTPUT_FILE = "transcript.txt"
 
@@ -41,8 +41,18 @@ def record():
 
 
 def transcribe(audio):
-    segments, info = model.transcribe(audio, beam_size=5, language=LANGUAGE)
-    print(f"(language: {info.language})")
+    peak = np.abs(audio).max()
+    if peak > 0:
+        audio = audio / peak * 0.9   # normalize volume
+
+    segments, info = model.transcribe(
+        audio,
+        language=LANGUAGE,
+        beam_size=5,
+        vad_filter=True,                    # skip silence and noise
+        condition_on_previous_text=False,   # avoids repeated/hallucinated text
+        temperature=0.0,
+    )
     return " ".join(seg.text.strip() for seg in segments).strip()
 
 
