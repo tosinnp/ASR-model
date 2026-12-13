@@ -1,15 +1,27 @@
+import os
+import asyncio
+import tempfile
 import numpy as np
 import sounddevice as sd
 import subprocess
+import edge_tts
 from faster_whisper import WhisperModel
 
+os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
+import pygame
+
+# ---------- SETTINGS ----------
+LANGUAGE = "ne"          # "ne" = Nepali, "en" = English, None = auto-detect
+MODEL_SIZE = "small"     # Nepali needs small or bigger (try "medium" for better accuracy)
 SAMPLE_RATE = 16000
-MODEL_SIZE = "base"
 OUTPUT_FILE = "transcript.txt"
+
+NEPALI_VOICE = "ne-NP-HemkalaNeural"   # female. Male option: "ne-NP-SagarNeural"
+# ------------------------------
 
 print("Loading Whisper model (first run downloads it)...")
 model = WhisperModel(MODEL_SIZE, device="cpu", compute_type="int8")
-
+pygame.mixer.init()
 
 
 def record():
@@ -29,12 +41,22 @@ def record():
 
 
 def transcribe(audio):
-    segments, info = model.transcribe(audio, beam_size=5)
-    print(f"(detected language: {info.language})")
+    segments, info = model.transcribe(audio, beam_size=5, language=LANGUAGE)
+    print(f"(language: {info.language})")
     return " ".join(seg.text.strip() for seg in segments).strip()
 
 
-def speak(text):
+def speak_nepali(text):
+    path = os.path.join(tempfile.gettempdir(), "nepali_tts.mp3")
+    asyncio.run(edge_tts.Communicate(text, NEPALI_VOICE).save(path))
+    pygame.mixer.music.load(path)
+    pygame.mixer.music.play()
+    while pygame.mixer.music.get_busy():
+        pygame.time.wait(100)
+    pygame.mixer.music.unload()
+
+
+def speak_windows(text):
     safe = text.replace("'", "''")
     cmd = (
         "Add-Type -AssemblyName System.Speech; "
@@ -42,6 +64,16 @@ def speak(text):
         f"$s.Speak('{safe}')"
     )
     subprocess.run(["powershell", "-NoProfile", "-Command", cmd])
+
+
+def speak(text):
+    try:
+        if LANGUAGE == "ne":
+            speak_nepali(text)
+        else:
+            speak_windows(text)
+    except Exception as e:
+        print(f"(Could not speak: {e})")
 
 
 def main():
